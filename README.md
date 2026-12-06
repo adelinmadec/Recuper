@@ -15,3 +15,14 @@ Le workflow GitHub Actions **Build Android APK** compile l'APK debug à chaque p
 
 ## Confidentialité
 Le token est conservé uniquement dans les préférences privées de l'application. Il n'est jamais inclus dans le dépôt ni dans les journaux. Utiliser un fine-grained token limité à ce seul dépôt et à la permission Contents en lecture/écriture.
+
+## Synchronisation depuis AndroidIDE
+
+Android isole les données privées des applications : Recuper ne peut pas ouvrir directement `AppInternalStorage/project`. Le script `androidide/recuper-androidide-sync.sh` sert de passerelle depuis le terminal intégré d'AndroidIDE. Il copie les projets reconnus vers `/storage/emulated/0/AndroidIDE-Recuper` sans modifier ni supprimer les originaux.
+
+1. Télécharge `androidide/recuper-androidide-sync.sh` depuis ce dépôt et place-le dans un dossier accessible au terminal AndroidIDE.
+2. Dans AndroidIDE > Terminal, exécute `bash recuper-androidide-sync.sh`.
+3. Garde la session ouverte : la copie est actualisée toutes les 20 secondes.
+4. Dans Recuper, sélectionne une seule fois le dossier partagé `AndroidIDE-Recuper`. La liste est relue à chaque ouverture.
+
+Le terminal AndroidIDE doit avoir l'autorisation d'accéder au stockage partagé. Si le chemin privé AndroidIDE n'est pas trouvé, le script affiche un diagnostic au lieu de toucher aux fichiers source.

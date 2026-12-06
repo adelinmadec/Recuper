@@ -1,37 +1,45 @@
-#!/usr/bin/env bash
-# Recuper bridge for AndroidIDE. Run with: bash recuper-androidide-sync.sh
-# Copies project files to shared storage; never edits or deletes originals.
-set -u
+#!/system/bin/sh
+# Recuper Bridge — run this from the AndroidIDE Terminal.
+# Copies accessible AndroidIDE projects to shared storage; originals are never changed.
+set -eu
 OUT="/storage/emulated/0/AndroidIDE-Recuper"
-mkdir -p "$OUT" 2>/dev/null || { echo "Accès au stockage partagé refusé."; exit 1; }
-if ! touch "$OUT/.recuper-write-test" 2>/dev/null; then
-  echo "Autorise AndroidIDE à accéder aux fichiers et médias, puis relance."
-  exit 1
-fi
-rm -f "$OUT/.recuper-write-test"
-CANDIDATES=("/data/user/0/com.itsaky.androidide/files/project" "/data/data/com.itsaky.androidide/files/project" "$HOME/project" "$HOME/../project" "/storage/emulated/0/AndroidIDEProjects")
-SRC=""
-for p in "${CANDIDATES[@]}"; do
-  if [ -d "$p" ] && [ -r "$p" ]; then SRC="$p"; break; fi
-done
-if [ -z "$SRC" ]; then
-  echo "Dossier de projets introuvable. HOME=$HOME"
-  echo "Vérifie avec : ls -la \"$HOME\" et ls -la /storage/emulated/0/"
-  exit 2
-fi
-echo "Source : $SRC"
-echo "Destination : $OUT"
-echo "Synchronisation toutes les 20 secondes. Garde le terminal ouvert; Ctrl+C pour arrêter."
-while true; do
-  for dir in "$SRC"/*; do
-    [ -d "$dir" ] || continue
-    name="${dir##*/}"
-    case "$name" in .|..|.gradle|build|.git|node_modules|.idea|.cxx) continue ;; esac
-    if [ -f "$dir/build.gradle" ] || [ -f "$dir/build.gradle.kts" ] || [ -f "$dir/settings.gradle" ] || [ -f "$dir/settings.gradle.kts" ] || [ -f "$dir/AndroidManifest.xml" ] || [ -f "$dir/project.properties" ] || [ -f "$dir/package.json" ] || [ -f "$dir/index.html" ] || [ -f "$dir/main.py" ] || [ -f "$dir/Cargo.toml" ] || [ -n "$(find "$dir" -maxdepth 1 -type f -name "*.mdc" -print -quit 2>/dev/null)" ]; then
-      mkdir -p "$OUT/$name"
-      cp -Ru "$dir/." "$OUT/$name/" 2>/dev/null
-    fi
+mkdir -p "$OUT" 2>/dev/null || { echo "ERREUR: autorise AndroidIDE à accéder aux fichiers."; exit 1; }
+TMPBASE="$OUT/.recuper-tmp-$$"
+mkdir -p "$TMPBASE"
+COUNT=0
+is_project() {
+  d="$1"; [ -d "$d" ] || return 1
+  for f in settings.gradle settings.gradle.kts build.gradle build.gradle.kts gradlew package.json pubspec.yaml Cargo.toml pom.xml index.html main.py; do [ -f "$d/$f" ] && return 0; done
+  find "$d" -maxdepth 1 -type f -name "*.mdc" -print -quit 2>/dev/null | grep -q .
+}
+copy_project() {
+  src="$1"; name="$(basename "$src")"; [ -n "$name" ] || name="project"
+  dest="$OUT/$name"
+  if [ -e "$dest" ]; then suffix="$(printf "%s" "$src" | cksum | awk '{print $1}')"; dest="$OUT/$name-$suffix"; fi
+  tmp="$TMPBASE/$name-$COUNT"; mkdir -p "$tmp"
+  echo "Copie: $name"
+  cp -R "$src"/. "$tmp"/
+  mv "$tmp" "$dest"
+  COUNT=$((COUNT + 1))
+}
+if is_project "$PWD"; then copy_project "$PWD"; fi
+for root in "${ANDROIDIDE_PROJECTS_DIR:-}" "$HOME/AndroidIDEProjects" "$HOME/projects" "$HOME/project" "$HOME/../project" "/storage/emulated/0/AndroidIDEProjects"; do
+  [ -n "$root" ] && [ -d "$root" ] || continue
+  if is_project "$root"; then copy_project "$root"; continue; fi
+  find "$root" -maxdepth 5 \
+    \( -name .git -o -name .gradle -o -name build -o -name node_modules -o -name .idea -o -name .cxx -o -name Android -o -name .kotlin \) -prune -o \
+    -type f \( -name settings.gradle -o -name settings.gradle.kts -o -name package.json -o -name pubspec.yaml -o -name Cargo.toml -o -name pom.xml -o -name index.html -o -name main.py -o -name "*.mdc" \) -print 2>/dev/null |
+  while IFS= read -r file; do
+    project="${file%/*}"
+    [ -d "$project" ] && copy_project "$project"
   done
-  echo "Synchronisation terminée : $(date '+%H:%M:%S')"
-  sleep 20
 done
+rm -rf "$TMPBASE"
+echo ""
+if [ "$COUNT" -gt 0 ]; then
+  echo "Terminé: $COUNT projet(s) copié(s) dans $OUT"
+  echo "Ouvre Recuper puis appuie sur DÉTECTER ET SAUVEGARDER."
+else
+  echo "Aucun projet détecté. Dans AndroidIDE, ouvre un projet, puis exécute pwd dans son Terminal."
+  echo "Vérifie aussi que le Terminal peut lire le dossier du projet."
+fi

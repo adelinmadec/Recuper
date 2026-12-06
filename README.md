@@ -1,17 +1,28 @@
-# Recuper — sauvegarde automatique AndroidIDE
+# Recuper — sauvegarde AndroidIDE vers GitHub
 
-Recuper détecte les projets AndroidIDE dans le stockage partagé du téléphone et les envoie dans le dépôt GitHub `adelinmadec/Recuper`.
+Recuper comprend deux parties:
+- **Recuper APK**: détecte les projets du stockage partagé, les archive et les envoie dans `adelinmadec/Recuper`.
+- **Recuper Bridge**: script lancé depuis le Terminal intégré d'AndroidIDE. Il copie les projets auxquels ce terminal a accès vers `/storage/emulated/0/AndroidIDE-Recuper`, que l'APK peut lire.
 
-## Utilisation
-1. Ouvrir Recuper et accorder une seule fois l'autorisation spéciale Android « Accès à tous les fichiers ».
-2. Entrer un token GitHub fine-grained limité au dépôt `Recuper`, avec la permission **Contents: Read and write**. Il est conservé localement dans les données privées de l'application.
-3. Appuyer sur **Détecter + envoyer tous les projets**. L'application recherche automatiquement les projets dans `/storage/emulated/0/AndroidIDEProjects` et les emplacements secondaires usuels, sans demander de choisir les dossiers ni les projets.
-4. Chaque projet est compressé en ZIP et envoyé dans `projects/` sur GitHub. Les sources originales ne sont ni déplacées ni supprimées.
+## Configuration
+1. Ouvre Recuper, colle un token GitHub fine-grained limité au dépôt `adelinmadec/Recuper` avec **Contents: Read and write**, puis autorise l'accès au stockage.
+2. Ouvre AndroidIDE puis son Terminal.
+3. Colle cette commande dans le Terminal AndroidIDE:
 
-## Limite imposée par Android
-Android interdit à une application de lire directement le répertoire privé d'une autre application, notamment `/data/data/com.itsaky.androidide`. L'autorisation « Accès à tous les fichiers » couvre le stockage partagé, pas les données privées internes. Les projets AndroidIDE créés dans son emplacement partagé habituel `AndroidIDEProjects` sont accessibles. Les projets placés exclusivement dans l'espace privé AndroidIDE nécessitent une exportation depuis AndroidIDE ou une passerelle exécutée par AndroidIDE lui-même.
+```sh
+curl -fsSL https://raw.githubusercontent.com/adelinmadec/Recuper/main/androidide/recuper-androidide-sync.sh | bash
+```
 
-Les dossiers de compilation et caches (`.git`, `.gradle`, `build`, `node_modules`, `.idea`, `.cxx`) sont exclus des archives.
+4. Attends le message de fin et vérifie les projets copiés.
+5. Ouvre Recuper et appuie sur **DÉTECTER ET SAUVEGARDER**. Les archives sont envoyées dans `projects/` sur GitHub.
+
+## Pour les prochaines sauvegardes
+Après avoir modifié les projets, relance la commande dans le Terminal AndroidIDE, puis lance la sauvegarde dans Recuper. La passerelle fonctionne à la demande et ne tourne pas en arrière-plan.
+
+## Limites Android
+Android interdit à une application ordinaire de lire directement les données privées d'une autre application. La passerelle doit donc être lancée depuis le Terminal AndroidIDE et ne peut copier que les dossiers auxquels ce terminal a réellement accès. Selon la version/configuration d'AndroidIDE, ce terminal peut ne pas avoir accès à tous les chemins privés. Si aucun projet n'est détecté, ouvre un projet dans AndroidIDE et vérifie `pwd` dans son Terminal.
+
+La passerelle copie les fichiers et ne supprime, ne déplace ni ne modifie jamais les originaux. Les archives de l'APK excluent les caches habituels (`.git`, `.gradle`, `build`, `node_modules`, `.idea`, `.cxx`).
 
 ## Compilation
 Le workflow GitHub Actions **Build Android APK** compile l'APK debug à chaque push.

@@ -61,7 +61,7 @@ public final class MainActivity extends Activity {
         page.addView(hero, heroLp);
         TextView heroTitle = text("Tous tes projets.\nUn seul geste.", 25, Color.WHITE, true);
         hero.addView(heroTitle);
-        TextView heroDesc = text("Recuper détecte les projets AndroidIDE accessibles sur le téléphone, les archive et les sauvegarde dans ton dépôt GitHub.", 14, 0xFFB7C5D8, false);
+        TextView heroDesc = text("Recuper sauvegarde les projets visibles et ceux transmis par la passerelle AndroidIDE, puis les envoie dans ton dépôt GitHub.", 14, 0xFFB7C5D8, false);
         LinearLayout.LayoutParams descLp = params();
         descLp.topMargin = dp(10);
         hero.addView(heroDesc, descLp);
@@ -83,6 +83,28 @@ public final class MainActivity extends Activity {
         access.addView(grant, grantLp);
         grant.setOnClickListener(v -> requestStorageAccess());
 
+        LinearLayout bridge = card();
+        LinearLayout.LayoutParams bridgeLp = params();
+        bridgeLp.topMargin = dp(14);
+        page.addView(bridge, bridgeLp);
+        TextView bridgeTitle = text("PASSERELLE ANDROIDIDE", 12, 0xFF65DDF2, true);
+        bridgeTitle.setLetterSpacing(.08f);
+        bridge.addView(bridgeTitle);
+        TextView bridgeDesc = text("Pour récupérer aussi les projets stockés dans les dossiers privés d’AndroidIDE, ouvre son Terminal et exécute cette commande. Elle copie les projets vers AndroidIDE-Recuper sans toucher aux originaux.", 13, 0xFFB7C5D8, false);
+        LinearLayout.LayoutParams bridgeDescLp = params();
+        bridgeDescLp.topMargin = dp(9);
+        bridge.addView(bridgeDesc, bridgeDescLp);
+        String bridgeCommand = "curl -fsSL https://raw.githubusercontent.com/adelinmadec/Recuper/main/androidide/recuper-androidide-sync.sh | bash";
+        Button copyBridge = button("COPIER LA COMMANDE");
+        LinearLayout.LayoutParams copyBridgeLp = params();
+        copyBridgeLp.topMargin = dp(12);
+        bridge.addView(copyBridge, copyBridgeLp);
+        copyBridge.setOnClickListener(v -> {
+            android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Commande Recuper Bridge", bridgeCommand));
+            statusText.setText("Commande copiée. Colle-la dans le Terminal AndroidIDE.");
+            Toast.makeText(this, "Commande copiée", Toast.LENGTH_SHORT).show();
+        });
         LinearLayout github = card();
         LinearLayout.LayoutParams githubLp = params();
         githubLp.topMargin = dp(14);
@@ -174,7 +196,7 @@ public final class MainActivity extends Activity {
                         ? "Aucun projet reconnu dans le stockage partagé."
                         : ProjectScanner.formatNames(projects)));
                 if (projects.isEmpty()) {
-                    throw new Exception("Aucun projet trouvé. Si tes projets sont dans l'espace privé d'AndroidIDE, Android bloque leur lecture depuis une autre application. Utilise la passerelle AndroidIDE vers AndroidIDE-Recuper.");
+                    throw new Exception("Aucun projet trouvé. Ouvre AndroidIDE, exécute la commande de la passerelle dans son Terminal, puis relance la sauvegarde ici.");
                 }
                 for (File project : projects) {
                     String name = project.getName();

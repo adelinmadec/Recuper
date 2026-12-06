@@ -96,8 +96,11 @@ public class MainActivity extends Activity {
         subtitle.setPadding(0, 4, 0, 18);
         page.addView(subtitle);
 
-        Button choose = button("1. CHOISIR LE DOSSIER DE L'IDE");
+        Button choose = button("1. CHOISIR LE DOSSIER AndroidIDE-Recuper");
         page.addView(choose);
+        TextView bridge = new TextView(this);
+        bridge.setText("IMPORTANT — AndroidIDE garde ses projets dans son espace privé. Recuper ne peut pas le lire directement.\n\n1) Dans AndroidIDE > Terminal, lance le script recuper-androidide-sync.sh du dépôt GitHub. Il copie automatiquement les projets vers AndroidIDE-Recuper.\n2) Ici, sélectionne UNE SEULE FOIS le dossier partagé AndroidIDE-Recuper. La liste sera relue à chaque ouverture.");
+        bridge.setTextColor(0xFFFFD479); bridge.setTextSize(12); bridge.setPadding(4, 8, 4, 12); page.addView(bridge);
         choose.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
@@ -146,7 +149,7 @@ public class MainActivity extends Activity {
         status.setTextColor(0xFFFFD479);
         status.setTextSize(13);
         status.setPadding(2, 12, 2, 0);
-        status.setText("Choisis le dossier parent qui contient les projets de ton IDE.");
+        status.setText("Après la synchronisation AndroidIDE, sélectionne le dossier partagé AndroidIDE-Recuper.");
         page.addView(status);
     }
 
@@ -196,7 +199,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 projects.clear(); projects.addAll(found); checks.clear(); listLayout.removeAllViews();
                 if (found.isEmpty()) {
-                    TextView empty = new TextView(this); empty.setText("Aucun projet reconnu. Choisis le dossier qui contient directement les dossiers de projets."); empty.setTextColor(0xFFFFFFFF); listLayout.addView(empty);
+                    TextView empty = new TextView(this); empty.setText("Aucun projet reconnu. Vérifie que le script de synchronisation tourne et que tu as choisi AndroidIDE-Recuper."); empty.setTextColor(0xFFFFFFFF); listLayout.addView(empty);
                 } else for (Project p : projects) {
                     CheckBox cb = new CheckBox(this);
                     cb.setText(p.name); cb.setTextColor(0xFFFFFFFF); cb.setChecked(true);

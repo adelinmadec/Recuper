@@ -94,7 +94,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams bridgeDescLp = params();
         bridgeDescLp.topMargin = dp(9);
         bridge.addView(bridgeDesc, bridgeDescLp);
-        String bridgeCommand = "curl -fsSL https://raw.githubusercontent.com/adelinmadec/Recuper/main/androidide/recuper-androidide-sync.sh | bash";
+        String bridgeCommand = "curl -fsSL https://raw.githubusercontent.com/adelinmadec/Recuper/main/androidide/recuper-androidide-sync.sh | sh";
         Button copyBridge = button("COPIER LA COMMANDE");
         LinearLayout.LayoutParams copyBridgeLp = params();
         copyBridgeLp.topMargin = dp(12);
@@ -173,7 +173,7 @@ public final class MainActivity extends Activity {
 
     private void startBackup() {
         if (running) return;
-        if (!Environment.isExternalStorageManager()) {
+        if (!hasStorageAccess()) {
             requestStorageAccess();
             return;
         }
@@ -226,18 +226,30 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private boolean hasStorageAccess() {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            return Environment.isExternalStorageManager();
+        }
+        return checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
     private void requestStorageAccess() {
-        try {
-            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:" + getPackageName())));
-        } catch (Exception e) {
-            startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+            }
+        } else {
+            requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE}, 41);
         }
     }
 
     private void refreshPermission() {
         if (permissionText == null) return;
-        boolean allowed = Environment.isExternalStorageManager();
+        boolean allowed = hasStorageAccess();
         permissionText.setText(allowed
                 ? "Autorisation accordée. La recherche automatique est disponible."
                 : "Une autorisation Android est nécessaire pour scanner les dossiers partagés.");

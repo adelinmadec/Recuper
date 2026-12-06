@@ -7,18 +7,24 @@ mkdir -p "$OUT" 2>/dev/null || { echo "ERREUR: autorise AndroidIDE à accéder a
 TMPBASE="$OUT/.recuper-tmp-$$"
 mkdir -p "$TMPBASE"
 COUNT=0
+SEEN="$TMPBASE/seen.txt"
+: > "$SEEN"
 is_project() {
   d="$1"; [ -d "$d" ] || return 1
   for f in settings.gradle settings.gradle.kts build.gradle build.gradle.kts gradlew package.json pubspec.yaml Cargo.toml pom.xml index.html main.py; do [ -f "$d/$f" ] && return 0; done
   find "$d" -maxdepth 1 -type f -name "*.mdc" -print -quit 2>/dev/null | grep -q .
 }
 copy_project() {
-  src="$1"; name="$(basename "$src")"; [ -n "$name" ] || name="project"
-  dest="$OUT/$name"
-  if [ -e "$dest" ]; then suffix="$(printf "%s" "$src" | cksum | awk '{print $1}')"; dest="$OUT/$name-$suffix"; fi
-  tmp="$TMPBASE/$name-$COUNT"; mkdir -p "$tmp"
+  src="$1"; [ -d "$src" ] || return 0
+  grep -F -x -q "$src" "$SEEN" 2>/dev/null && return 0
+  printf "%s\n" "$src" >> "$SEEN"
+  name="$(basename "$src")"; [ -n "$name" ] || name="project"
+  suffix="$(printf "%s" "$src" | cksum | awk '{print $1}')"
+  dest="$OUT/$name-$suffix"
+  tmp="$TMPBASE/copy-$COUNT"; mkdir -p "$tmp"
   echo "Copie: $name"
   cp -R "$src"/. "$tmp"/
+  rm -rf "$dest"
   mv "$tmp" "$dest"
   COUNT=$((COUNT + 1))
 }
@@ -28,11 +34,11 @@ for root in "${ANDROIDIDE_PROJECTS_DIR:-}" "$HOME/AndroidIDEProjects" "$HOME/pro
   if is_project "$root"; then copy_project "$root"; continue; fi
   find "$root" -maxdepth 5 \
     \( -name .git -o -name .gradle -o -name build -o -name node_modules -o -name .idea -o -name .cxx -o -name Android -o -name .kotlin \) -prune -o \
-    -type f \( -name settings.gradle -o -name settings.gradle.kts -o -name package.json -o -name pubspec.yaml -o -name Cargo.toml -o -name pom.xml -o -name index.html -o -name main.py -o -name "*.mdc" \) -print 2>/dev/null |
+    -type f \( -name settings.gradle -o -name settings.gradle.kts -o -name package.json -o -name pubspec.yaml -o -name Cargo.toml -o -name pom.xml -o -name index.html -o -name main.py -o -name "*.mdc" \) -print 2>/dev/null > "$TMPBASE/list.txt"
   while IFS= read -r file; do
     project="${file%/*}"
     [ -d "$project" ] && copy_project "$project"
-  done
+  done < "$TMPBASE/list.txt"
 done
 rm -rf "$TMPBASE"
 echo ""

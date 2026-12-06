@@ -1,29 +1,258 @@
 package com.adelinmadec.recuper;
-import android.app.Activity;import android.content.Intent;import android.net.Uri;import android.os.Bundle;import android.os.Environment;import android.provider.Settings;import android.util.Base64;import android.view.Gravity;import android.widget.*;import org.json.JSONObject;import java.io.*;import java.net.*;import java.text.SimpleDateFormat;import java.util.*;import java.util.concurrent.*;import java.util.zip.*;
-public class MainActivity extends Activity{
- static final String PREF="recuper_private";static final long LIMIT=80L*1024*1024;static final Set<String> SKIP=new HashSet<>(Arrays.asList(".git",".gradle","build","node_modules",".idea",".cxx",".kotlin"));
- ExecutorService worker=Executors.newSingleThreadExecutor();EditText token;TextView status,foundView;Button send;boolean busy=false;
- public void onCreate(Bundle b){super.onCreate(b);ui();token.setText(getSharedPreferences(PREF,0).getString("token",""));permissionStatus();}
- void ui(){LinearLayout p=new LinearLayout(this);p.setOrientation(1);p.setPadding(22,22,22,18);p.setBackgroundColor(0xFF101522);setContentView(p);
- TextView h=new TextView(this);h.setText("RECUPER");h.setTextSize(30);h.setTextColor(0xFF62E6FF);h.setGravity(Gravity.CENTER);p.addView(h);
- TextView d=new TextView(this);d.setText("Sauvegarde automatique des projets AndroidIDE vers GitHub. Aucun dossier à parcourir, aucun projet à sélectionner.");d.setTextColor(-1);d.setPadding(0,10,0,12);p.addView(d);
- Button grant=new Button(this);grant.setText("AUTORISER L'ACCÈS AUX FICHIERS (UNE FOIS)");p.addView(grant);grant.setOnClickListener(v->requestAccess());
- TextView dest=new TextView(this);dest.setText("Dépôt : adelinmadec/Recuper");dest.setTextColor(0xFF62E6FF);p.addView(dest);
- token=new EditText(this);token.setSingleLine(true);token.setTextColor(-1);token.setHintTextColor(0xFFAAAAAA);token.setHint("Token GitHub — Contents: Read and write");token.setInputType(0x81);p.addView(token);
- TextView note=new TextView(this);note.setText("Le token est conservé sur ce téléphone.");note.setTextColor(0xFFAAAAAA);p.addView(note);
- ScrollView sc=new ScrollView(this);foundView=new TextView(this);foundView.setTextColor(-1);foundView.setPadding(0,12,0,12);foundView.setText("Les projets trouvés seront affichés ici.");sc.addView(foundView);p.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
- send=new Button(this);send.setText("DÉTECTER + ENVOYER TOUS LES PROJETS");p.addView(send);send.setOnClickListener(v->backup());
- status=new TextView(this);status.setTextColor(0xFFFFD479);status.setPadding(0,12,0,0);p.addView(status);}
- void requestAccess(){try{startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(Exception e){startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));}}
- void permissionStatus(){if(status!=null)status.setText(Environment.isExternalStorageManager()?"Accès fichiers autorisé. Prêt.":"Autorise l'accès aux fichiers une seule fois.");}
- protected void onResume(){super.onResume();permissionStatus();}
- void backup(){if(busy)return;if(!Environment.isExternalStorageManager()){requestAccess();return;}String t=token.getText().toString().trim();if(t.isEmpty()){status.setText("Ajoute ton token GitHub.");return;}getSharedPreferences(PREF,0).edit().putString("token",t).apply();busy=true;send.setEnabled(false);status.setText("Recherche des projets…");worker.execute(()->{try{ArrayList<File> ps=discover();runOnUiThread(()->foundView.setText(ps.isEmpty()?"Aucun projet trouvé.": "Projets détectés :\n• "+names(ps)));if(ps.isEmpty())throw new Exception("Aucun projet trouvé dans AndroidIDEProjects. Les fichiers privés internes d'AndroidIDE ne sont pas accessibles à une autre application.");int n=0;for(File f:ps){String name=f.getName();runOnUiThread(()->status.setText("Envoi : "+name));byte[] z=zip(f);if(z.length>LIMIT)throw new Exception(name+" dépasse 80 Mo compressés.");upload(name,z,t);n++;}int total=n;runOnUiThread(()->status.setText("Terminé : "+total+" projet(s) envoyé(s) dans GitHub/projects."));}catch(Exception e){String m=e.getMessage()==null?"Erreur":e.getMessage();runOnUiThread(()->status.setText("Échec : "+m));}finally{busy=false;runOnUiThread(()->send.setEnabled(true));}});}
- ArrayList<File> discover(){ArrayList<File> out=new ArrayList<>();HashSet<String> seen=new HashSet<>();File s=Environment.getExternalStorageDirectory();File[] roots={new File(s,"AndroidIDEProjects"),new File(s,"Documents/AndroidIDEProjects"),new File(s,"Projects"),new File(s,"AndroidIDE-Recuper")};for(File r:roots)scan(r,0,out,seen);return out;}
- void scan(File d,int depth,List<File> out,Set<String> seen){if(d==null||!d.isDirectory()||depth>4||out.size()>=200)return;if(isProject(d)){if(seen.add(d.getAbsolutePath()))out.add(d);return;}File[] fs=d.listFiles();if(fs!=null)for(File f:fs)if(f.isDirectory()&&!SKIP.contains(f.getName()))scan(f,depth+1,out,seen);}
- boolean isProject(File d){String[] m={"AndroidManifest.xml","build.gradle","build.gradle.kts","settings.gradle","settings.gradle.kts","package.json","pubspec.yaml","index.html","main.py","Cargo.toml","project.properties","app.json"};for(String x:m)if(new File(d,x).isFile())return true;File[] fs=d.listFiles();if(fs!=null)for(File f:fs)if(f.isFile()&&f.getName().toLowerCase(Locale.ROOT).endsWith(".mdc"))return true;return false;}
- String names(List<File> fs){StringBuilder b=new StringBuilder();for(File f:fs){if(b.length()>0)b.append("\n• ");b.append(f.getName());}return b.toString();}
- byte[] zip(File f)throws Exception{ByteArrayOutputStream b=new ByteArrayOutputStream();try(ZipOutputStream z=new ZipOutputStream(b)){add(z,f,f.getName(),0);}return b.toByteArray();}
- void add(ZipOutputStream z,File f,String path,int depth)throws Exception{if(depth>35)return;if(f.isDirectory()){File[] fs=f.listFiles();if(fs!=null)for(File x:fs)if(!SKIP.contains(x.getName()))add(z,x,path+"/"+x.getName(),depth+1);}else if(f.isFile()){z.putNextEntry(new ZipEntry(path));try(InputStream in=new BufferedInputStream(new FileInputStream(f))){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)z.write(b,0,n);}z.closeEntry();}}
- void upload(String name,byte[] data,String t)throws Exception{String stamp=new SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date());String path="projects/"+name.replaceAll("[^A-Za-z0-9._-]","_")+"-"+stamp+".zip";HttpURLConnection c=(HttpURLConnection)new URL("https://api.github.com/repos/adelinmadec/Recuper/contents/"+path).openConnection();c.setRequestMethod("PUT");c.setConnectTimeout(20000);c.setReadTimeout(90000);c.setDoOutput(true);c.setRequestProperty("Authorization","Bearer "+t);c.setRequestProperty("Accept","application/vnd.github+json");c.setRequestProperty("X-GitHub-Api-Version","2022-11-28");JSONObject j=new JSONObject();j.put("message","Backup automatique "+name);j.put("content",Base64.encodeToString(data,Base64.NO_WRAP));j.put("branch","main");try(OutputStream o=c.getOutputStream()){o.write(j.toString().getBytes("UTF-8"));}int code=c.getResponseCode();InputStream in=code>=200&&code<300?c.getInputStream():c.getErrorStream();String msg="";if(in!=null){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] x=new byte[4096];int n;while((n=in.read(x))!=-1)b.write(x,0,n);msg=b.toString("UTF-8");in.close();}c.disconnect();if(code!=201&&code!=200)throw new Exception("GitHub HTTP "+code+" "+msg);}
- protected void onDestroy(){super.onDestroy();worker.shutdown();}
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.*;
+import java.io.File;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class MainActivity extends Activity {
+    private static final String PREFS = "recuper_settings";
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private EditText tokenInput;
+    private TextView statusText, projectText, permissionText;
+    private ProgressBar progress;
+    private Button backupButton;
+    private boolean running;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().setStatusBarColor(Color.rgb(12, 18, 31));
+        getWindow().setNavigationBarColor(Color.rgb(12, 18, 31));
+        getWindow().getDecorView().setSystemUiVisibility(0);
+        buildScreen();
+        tokenInput.setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString("github_token", ""));
+        refreshPermission();
+    }
+
+    private void buildScreen() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(22), dp(22), dp(22), dp(26));
+        page.setBackgroundColor(Color.rgb(12, 18, 31));
+        scroll.addView(page);
+        setContentView(scroll);
+
+        TextView brand = text("RECUPER", 29, 0xFF65DDF2, true);
+        brand.setLetterSpacing(.13f);
+        page.addView(brand);
+        TextView subtitle = text("PROJECT BACKUP", 11, 0xFF8EA3BC, true);
+        subtitle.setLetterSpacing(.18f);
+        LinearLayout.LayoutParams sub = params();
+        sub.topMargin = dp(3);
+        page.addView(subtitle, sub);
+
+        LinearLayout hero = card();
+        LinearLayout.LayoutParams heroLp = params();
+        heroLp.topMargin = dp(24);
+        page.addView(hero, heroLp);
+        TextView heroTitle = text("Tous tes projets.\nUn seul geste.", 25, Color.WHITE, true);
+        hero.addView(heroTitle);
+        TextView heroDesc = text("Recuper détecte les projets AndroidIDE accessibles sur le téléphone, les archive et les sauvegarde dans ton dépôt GitHub.", 14, 0xFFB7C5D8, false);
+        LinearLayout.LayoutParams descLp = params();
+        descLp.topMargin = dp(10);
+        hero.addView(heroDesc, descLp);
+
+        LinearLayout access = card();
+        LinearLayout.LayoutParams accessLp = params();
+        accessLp.topMargin = dp(14);
+        page.addView(access, accessLp);
+        TextView accessTitle = text("ACCÈS AU STOCKAGE", 12, 0xFF65DDF2, true);
+        accessTitle.setLetterSpacing(.08f);
+        access.addView(accessTitle);
+        permissionText = text("Vérification de l'autorisation…", 13, 0xFFB7C5D8, false);
+        LinearLayout.LayoutParams permissionLp = params();
+        permissionLp.topMargin = dp(8);
+        access.addView(permissionText, permissionLp);
+        Button grant = button("AUTORISER L'ACCÈS");
+        LinearLayout.LayoutParams grantLp = params();
+        grantLp.topMargin = dp(13);
+        access.addView(grant, grantLp);
+        grant.setOnClickListener(v -> requestStorageAccess());
+
+        LinearLayout github = card();
+        LinearLayout.LayoutParams githubLp = params();
+        githubLp.topMargin = dp(14);
+        page.addView(github, githubLp);
+        TextView ghTitle = text("CONNEXION GITHUB", 12, 0xFF65DDF2, true);
+        ghTitle.setLetterSpacing(.08f);
+        github.addView(ghTitle);
+        TextView repo = text("adelinmadec / Recuper", 15, Color.WHITE, true);
+        LinearLayout.LayoutParams repoLp = params();
+        repoLp.topMargin = dp(9);
+        github.addView(repo, repoLp);
+        tokenInput = new EditText(this);
+        tokenInput.setSingleLine(true);
+        tokenInput.setTextSize(14);
+        tokenInput.setTextColor(Color.WHITE);
+        tokenInput.setHintTextColor(0xFF71839B);
+        tokenInput.setHint("GitHub token (Contents: read/write)");
+        tokenInput.setInputType(0x00000081);
+        tokenInput.setPadding(dp(13), dp(12), dp(13), dp(12));
+        tokenInput.setBackground(round(0xFF111D30, 0xFF31445D, 1, 10));
+        LinearLayout.LayoutParams tokenLp = params();
+        tokenLp.topMargin = dp(12);
+        github.addView(tokenInput, tokenLp);
+        TextView privacy = text("Le token reste dans les données privées de cette application. Ne le partage jamais.", 11, 0xFF8EA3BC, false);
+        LinearLayout.LayoutParams privacyLp = params();
+        privacyLp.topMargin = dp(8);
+        github.addView(privacy, privacyLp);
+
+        LinearLayout results = card();
+        LinearLayout.LayoutParams resultsLp = params();
+        resultsLp.topMargin = dp(14);
+        page.addView(results, resultsLp);
+        TextView resultsTitle = text("PROJETS DÉTECTÉS", 12, 0xFF65DDF2, true);
+        resultsTitle.setLetterSpacing(.08f);
+        results.addView(resultsTitle);
+        projectText = text("Aucun scan effectué pour le moment.", 13, 0xFFB7C5D8, false);
+        LinearLayout.LayoutParams projectLp = params();
+        projectLp.topMargin = dp(10);
+        results.addView(projectText, projectLp);
+
+        backupButton = button("DÉTECTER ET SAUVEGARDER");
+        LinearLayout.LayoutParams backupLp = params();
+        backupLp.topMargin = dp(18);
+        page.addView(backupButton, backupLp);
+        backupButton.setOnClickListener(v -> startBackup());
+
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        progress.setVisibility(View.GONE);
+        LinearLayout.LayoutParams progressLp = params();
+        progressLp.topMargin = dp(12);
+        page.addView(progress, progressLp);
+
+        statusText = text("Prêt à sauvegarder.", 12, 0xFF8EA3BC, false);
+        statusText.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams statusLp = params();
+        statusLp.topMargin = dp(12);
+        page.addView(statusText, statusLp);
+
+        TextView foot = text("Les fichiers originaux ne sont jamais déplacés ni supprimés.", 11, 0xFF71839B, false);
+        foot.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams footLp = params();
+        footLp.topMargin = dp(22);
+        page.addView(foot, footLp);
+    }
+
+    private void startBackup() {
+        if (running) return;
+        if (!Environment.isExternalStorageManager()) {
+            requestStorageAccess();
+            return;
+        }
+        String token = tokenInput.getText().toString().trim();
+        if (token.isEmpty()) {
+            statusText.setText("Ajoute ton token GitHub pour autoriser l'envoi.");
+            tokenInput.requestFocus();
+            return;
+        }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("github_token", token).apply();
+        running = true;
+        backupButton.setEnabled(false);
+        progress.setVisibility(View.VISIBLE);
+        statusText.setText("Recherche automatique des projets…");
+        executor.execute(() -> {
+            int uploaded = 0;
+            try {
+                List<File> projects = ProjectScanner.findProjects(Environment.getExternalStorageDirectory());
+                runOnUiThread(() -> projectText.setText(projects.isEmpty()
+                        ? "Aucun projet reconnu dans le stockage partagé."
+                        : ProjectScanner.formatNames(projects)));
+                if (projects.isEmpty()) {
+                    throw new Exception("Aucun projet trouvé. Si tes projets sont dans l'espace privé d'AndroidIDE, Android bloque leur lecture depuis une autre application. Utilise la passerelle AndroidIDE vers AndroidIDE-Recuper.");
+                }
+                for (File project : projects) {
+                    String name = project.getName();
+                    runOnUiThread(() -> statusText.setText("Archivage et envoi : " + name));
+                    File archive = ProjectArchiver.create(this, project);
+                    try {
+                        GitHubUploader.upload(name, archive, token);
+                    } finally {
+                        // The temporary archive is removed after the upload attempt.
+                        //noinspection ResultOfMethodCallIgnored
+                        archive.delete();
+                    }
+                    uploaded++;
+                }
+                int total = uploaded;
+                runOnUiThread(() -> statusText.setText("Terminé : " + total + " projet(s) sauvegardé(s) sur GitHub."));
+            } catch (Exception e) {
+                String message = e.getMessage() == null ? "Erreur inconnue." : e.getMessage();
+                runOnUiThread(() -> statusText.setText("Sauvegarde interrompue : " + message));
+            } finally {
+                running = false;
+                runOnUiThread(() -> {
+                    progress.setVisibility(View.GONE);
+                    backupButton.setEnabled(true);
+                });
+            }
+        });
+    }
+
+    private void requestStorageAccess() {
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) {
+            startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+        }
+    }
+
+    private void refreshPermission() {
+        if (permissionText == null) return;
+        boolean allowed = Environment.isExternalStorageManager();
+        permissionText.setText(allowed
+                ? "Autorisation accordée. La recherche automatique est disponible."
+                : "Une autorisation Android est nécessaire pour scanner les dossiers partagés.");
+    }
+
+    @Override protected void onResume() { super.onResume(); refreshPermission(); }
+    @Override protected void onDestroy() { super.onDestroy(); executor.shutdownNow(); }
+
+    private LinearLayout card() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(17), dp(17), dp(17), dp(17));
+        box.setBackground(round(0xFF19263A, 0xFF263951, 1, 16));
+        return box;
+    }
+    private TextView text(String value, int size, int color, boolean bold) {
+        TextView v = new TextView(this);
+        v.setText(value); v.setTextSize(size); v.setTextColor(color);
+        if (bold) v.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return v;
+    }
+    private Button button(String label) {
+        Button b = new Button(this);
+        b.setText(label); b.setTextSize(13); b.setAllCaps(false);
+        b.setTextColor(0xFF081522); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        b.setPadding(dp(12), dp(7), dp(12), dp(7));
+        b.setBackground(round(0xFF65DDF2, 0xFF65DDF2, 0, 12));
+        return b;
+    }
+    private GradientDrawable round(int fill, int stroke, int width, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill); d.setCornerRadius(dp(radius));
+        if (width > 0) d.setStroke(dp(width), stroke);
+        return d;
+    }
+    private LinearLayout.LayoutParams params() {
+        return new LinearLayout.LayoutParams(-1, -2);
+    }
+    private int dp(float value) { return (int)(value * getResources().getDisplayMetrics().density + .5f); }
 }
